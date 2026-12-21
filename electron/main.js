@@ -6,6 +6,12 @@ const http = require("http");
 // Load .env from the project root so PORT and ELECTRON_DATA_ROOT are available
 try { require("dotenv").config({ path: path.join(__dirname, "..", ".env") }); } catch (_) {}
 
+// Match the installer's shortcut AppUserModelID (build.appId) so the Windows
+// taskbar groups the running window with the pinned/Start Menu shortcut and
+// uses its icon. Packaged builds only: a dev run (electron.exe) with the same
+// ID would merge into the installed app's taskbar group.
+if (process.platform === "win32" && app.isPackaged) app.setAppUserModelId("com.myprojects.app");
+
 const PORT = process.env.PORT || 3201;
 let mainWindow;
 let tray;
