@@ -10,7 +10,9 @@ config.json
 
 # Build artifacts
 dist/
-build/
+# build/ is electron-builder's buildResources dir; keep the app icon tracked
+build/*
+!build/icon.ico
 release/
 
 # Temp uploads
