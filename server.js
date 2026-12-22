@@ -412,7 +412,7 @@ app.post("/api/goals/import", (req, res) => {
     existing.goals = Array.from(map.values()); existing.importedAt = new Date().toISOString();
     writeJSON(file, existing); res.json({ ok: true, merged: true, goalCount: existing.goals.length });
   } else {
-    const data = { year, importedAt: new Date().toISOString(), sourceFile, goals: goals.map(g => ({ ...g, status: "on-track", q1Notes: "", q2Notes: "", q3Notes: "", q4Notes: "" })) };
+    const data = { year, importedAt: new Date().toISOString(), sourceFile, quarterlyReviews: emptyQuarterlyReviews(), goals: goals.map(g => ({ ...g, status: "on-track" })) };
     writeJSON(file, data); res.json({ ok: true, merged: false, goalCount: data.goals.length });
   }
 });
@@ -446,7 +446,25 @@ app.put("/api/goals/categories/:year", (req, res) => {
   res.json({ ok: true });
 });
 
-// Update a single goal's status or quarterly notes
+// Quarterly reviews: one short overall-performance paragraph per quarter, stored at
+// the year level of {year}_goals.json. Deliberately not attached to individual goals.
+const QUARTERS = ["q1", "q2", "q3", "q4"];
+function emptyQuarterlyReviews() { return { q1: "", q2: "", q3: "", q4: "" }; }
+
+app.put("/api/goals/reviews/:year/:quarter", (req, res) => {
+  const year = parseInt(req.params.year);
+  const quarter = String(req.params.quarter || "").toLowerCase();
+  if (isNaN(year)) return res.status(400).json({ error: "invalid year" });
+  if (!QUARTERS.includes(quarter)) return res.status(400).json({ error: "quarter must be q1, q2, q3 or q4" });
+  if (typeof req.body.text !== "string") return res.status(400).json({ error: "text (string) required" });
+  const file = path.join(GOALS_DIR, year + "_goals.json");
+  const data = readJSON(file, { year, importedAt: new Date().toISOString(), goals: [] });
+  data.quarterlyReviews = { ...emptyQuarterlyReviews(), ...(data.quarterlyReviews || {}), [quarter]: req.body.text };
+  writeJSON(file, data);
+  res.json({ ok: true, quarterlyReviews: data.quarterlyReviews });
+});
+
+// Update a single goal's fields (status, text, description, ...)
 app.patch("/api/goals/:goalId", (req, res) => {
   const { goalId } = req.params;
   const files = fs.readdirSync(GOALS_DIR).filter(f => f.match(/^\d{4}_goals\.json$/));
@@ -456,7 +474,7 @@ app.patch("/api/goals/:goalId", (req, res) => {
     if (!data) continue;
     const idx = data.goals.findIndex(g => g.id === goalId);
     if (idx !== -1) {
-      const allowed = ["status","q1Notes","q2Notes","q3Notes","q4Notes","text","description","category","subItems","dueDate","orgAlignment"];
+      const allowed = ["status","text","description","category","subItems","dueDate","orgAlignment"];
       allowed.forEach(k => { if (req.body[k] !== undefined) data.goals[idx][k] = req.body[k]; });
       writeJSON(fp, data);
       return res.json({ ok: true, goal: data.goals[idx] });
@@ -473,7 +491,7 @@ app.post("/api/goals", (req, res) => {
   const file = path.join(GOALS_DIR, year + "_goals.json");
   const data = readJSON(file, { year, importedAt: new Date().toISOString(), goals: [] });
   const goal = { id: "g-" + uid(), category, text, description, orgAlignment, subItems, dueDate, linkedProjects: [],
-    status: "on-track", q1Notes: "", q2Notes: "", q3Notes: "", q4Notes: "" };
+    status: "on-track" };
   data.goals.push(goal);
   writeJSON(file, data);
   res.json({ ok: true, goal });
@@ -503,14 +521,14 @@ app.post("/api/goals/upload-docx", (req, res, next) => getUpload().single("goals
       goals.forEach(g => {
         const ex = map.get(g.id);
         if (ex) { ex.text = g.text; ex.category = g.category; ex.subItems = g.subItems; goalsUpdated++; }
-        else { const {_fromPara,...rest}=g; map.set(g.id, { ...rest, status: "on-track", q1Notes: "", q2Notes: "", q3Notes: "", q4Notes: "" }); goalsAdded++; }
+        else { const {_fromPara,...rest}=g; map.set(g.id, { ...rest, status: "on-track" }); goalsAdded++; }
       });
       existing.goals = Array.from(map.values()).map(({_fromPara,...rest})=>rest);
       existing.importedAt = new Date().toISOString();
       writeJSON(file, existing);
     } else {
       goalsAdded = goals.length;
-      writeJSON(file, { year, importedAt: new Date().toISOString(), goals: goals.map(({_fromPara,...g}) => ({ ...g, status: "on-track", q1Notes: "", q2Notes: "", q3Notes: "", q4Notes: "" })) });
+      writeJSON(file, { year, importedAt: new Date().toISOString(), quarterlyReviews: emptyQuarterlyReviews(), goals: goals.map(({_fromPara,...g}) => ({ ...g, status: "on-track" })) });
     }
     res.json({ ok: true, goalsAdded, goalsUpdated, total: goalsAdded + goalsUpdated, goals });
   } catch (e) {
@@ -708,6 +726,21 @@ app.post("/api/goals/export-docx", async (req, res) => {
     }
     c.push(new Paragraph({ border: { bottom: { color: BLUE, space: 4, style: BorderStyle.SINGLE, size: 2 } }, spacing: { after: 240 } }));
 
+    // Quarterly review — placed before the first category heading so the importer
+    // treats it as preamble and never turns it into goals on re-import.
+    const qr = goalsData.quarterlyReviews || {};
+    const qrRows = QUARTERS.filter(q => (qr[q] || "").trim());
+    if (qrRows.length) {
+      c.push(new Paragraph({ spacing: { after: 60 }, children: [
+        new TextRun({ text: "Quarterly Review", font: "Arial", size: 22, color: BLUE, characterSpacing: 40 }),
+      ]}));
+      qrRows.forEach(q => c.push(new Paragraph({ spacing: { after: 80 }, indent: { left: 240 }, children: [
+        new TextRun({ text: q.toUpperCase() + ":  ", font: "Arial", size: 18, color: GRAY }),
+        new TextRun({ text: qr[q].trim(), font: "Arial", size: 18, color: DARK }),
+      ]})));
+      c.push(new Paragraph({ spacing: { after: 200 } }));
+    }
+
     const active = goalsData.goals.filter(g => g.status !== "discontinued");
     const categories = [...new Set(active.map(g => g.category))];
 
@@ -759,17 +792,6 @@ app.post("/api/goals/export-docx", async (req, res) => {
           });
         }
 
-        // Quarterly notes — visual only, skipped on re-import
-        const qRows = ["q1Notes","q2Notes","q3Notes","q4Notes"]
-          .map((k,i) => g[k] ? "Q"+(i+1)+": "+g[k] : null).filter(Boolean);
-        if (qRows.length) {
-          c.push(new Paragraph({ spacing: { before: 8 }, indent: { left: 480 }, children: [
-            new TextRun({ text: "Quarterly Notes:", font: "Arial", size: 16, bold: true, color: GRAY }),
-          ]}));
-          qRows.forEach(qr => c.push(new Paragraph({ spacing: { after: 4 }, indent: { left: 600 }, children: [
-            new TextRun({ text: qr, font: "Arial", size: 16, italics: true, color: GRAY }),
-          ]})));
-        }
         c.push(new Paragraph({ spacing: { after: 16 } }));
       }
     }
@@ -841,6 +863,11 @@ app.post("/api/reports/generate", (req, res) => {
   const state = readJSON(STATE_FILE, { projects: [], journal: [], tasks: [] });
   const selected = projectIds && projectIds.length ? state.projects.filter(p => projectIds.includes(p.id)) : state.projects.filter(p => !p.archived);
   let md = "# " + (type === "quarterly" ? "Q" + (quarter||"?") : type) + " Progress Report — " + today() + "\n\n";
+  if (type === "quarterly" && quarter) {
+    const gd = readJSON(path.join(GOALS_DIR, new Date().getFullYear() + "_goals.json"), null);
+    const review = ((gd && gd.quarterlyReviews) || {})["q" + quarter];
+    if (review && review.trim()) md += "## Quarterly Review\n\n" + review.trim() + "\n\n";
+  }
   selected.forEach(p => {
     const comp = p.milestones.filter(m => m.status === "complete").length;
     md += "## " + p.shortName + ": " + p.name + "\n\n**" + getHealth(p) + "** | " + comp + "/" + p.milestones.length + " milestones | Target: " + (p.targetDate || "TBD") + "\n\n";
@@ -922,6 +949,13 @@ app.post("/api/reports/export-docx", async (req, res) => {
       ]}));
     });
     c.push(new Paragraph({ spacing: { after: 200 } }));
+
+    // Quarterly review paragraph for the selected quarter (quarterly reports only)
+    const qReview = type === "quarterly" && quarter ? ((goalsData && goalsData.quarterlyReviews) || {})["q" + quarter] : "";
+    if (qReview && qReview.trim()) {
+      c.push(new Paragraph({ spacing: { after: 60 }, children: [new TextRun({ text: "Q" + quarter + " Quarterly Review", font: "Times New Roman", size: 22, color: BLUE })] }));
+      c.push(new Paragraph({ spacing: { after: 200 }, children: [new TextRun({ text: qReview.trim(), font: "Arial", size: 18, color: DARK })] }));
+    }
 
     // Per-project checkin breakdown
     if (detail === "checkin") {
@@ -1207,8 +1241,12 @@ app.post("/api/reports/export-xlsx", (req, res) => {
         Category: g.category, Goal: g.text, Status: g.status,
         LinkedProjects: state.projects.filter(p => hasGoalRef(p.goalRefs, yr, g.id)).map(p => p.shortName).join(", "),
         LinkedTasks: (state.tasks || []).filter(t => hasGoalRef(t.goalRefs, yr, g.id)).map(t => t.text).join("; "),
-        Q1Notes: g.q1Notes || "", Q2Notes: g.q2Notes || "", Q3Notes: g.q3Notes || "", Q4Notes: g.q4Notes || "",
       })));
+    }
+    if (goalsData && goalsData.quarterlyReviews) {
+      const qrRows = QUARTERS.filter(q => (goalsData.quarterlyReviews[q] || "").trim())
+        .map(q => ({ Year: yr, Quarter: q.toUpperCase(), Review: goalsData.quarterlyReviews[q].trim() }));
+      if (qrRows.length) addSheet("Quarterly Review", qrRows);
     }
 
     const buffer = xlsx.write(wb, { type: "buffer", bookType: "xlsx" });

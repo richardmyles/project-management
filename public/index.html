@@ -251,7 +251,7 @@ const SV={high:"#E1251B",medium:"#FFC709",low:"#0F3A85"};
 let state={projects:[],journal:[]},cfg={name:"",team:"",org:"",primaryColor:"#0F3A85",secondBrainPath:"",effectiveSecondBrainPath:"",oneNoteExportPath:"",effectiveOneNoteExportPath:"",version:"",setupComplete:false};
 let goals={},goalMap={mappings:[]},reports=[],archive=[],hist={undo:0,redo:0};
 let tab="dashboard",exp={},jf="all",expMs={},expTk={},expGoals={};
-let npGoalRefs=[],taskFilter="all",goalYear=new Date().getFullYear(),reportQuarters=new Set(),pgPickerOpen=null,tgPickerOpen=null,goalQSel={};
+let npGoalRefs=[],taskFilter="all",goalYear=new Date().getFullYear(),reportQuarters=new Set(),pgPickerOpen=null,tgPickerOpen=null,qrEdit=null;
 let msDrag=null;
 let notes=[],folders=[],nFilter={folderId:null},noteSearch="",folderOpen={},noteView="notes",noteExportMode=false,noteExportSel=new Set();
 let folderDrag=null,nmPendingFolderId=null;
@@ -476,7 +476,10 @@ window.toggleNPGoal=ref=>{const i=npGoalRefs.findIndex(r=>r===ref||r===parseGoal
 window.updateTKSugg=text=>{const cont=document.getElementById("tk-sugg");if(!cont)return;const sugg=suggestGoals(text,2);if(!sugg.length){cont.innerHTML="";return;}cont.innerHTML='<span style="font-size:9px;color:#bbb;line-height:24px">Tag:</span>'+sugg.map(g=>{const full=g.text;const lbl=full.length>36?full.slice(0,36)+'…':full;return'<button class="sug-chip" style="border-color:var(--purple);color:var(--purple);background:transparent;font-size:10px;padding:2px 8px;border-radius:10px" onclick="tkTagGoal(\''+esc(full).replace(/'/g,"&#39;")+'\')" title="'+esc(g.category)+': '+esc(full)+'">'+esc(lbl)+'</button>';}).join("");};
 window.tkTagGoal=tag=>{const el=document.getElementById("tk-tags");if(!el)return;const clean=tag.replace(/,/g,";").trim();const ex=el.value.split(",").map(s=>s.trim()).filter(Boolean);if(!ex.includes(clean)){el.value=[...ex,clean].join(", ");_tkForm.tags=el.value;}};
 window.togGoal=id=>{expGoals[id]=!expGoals[id];render();};
-window.toggleGoalQ=(id,q)=>{if(!goalQSel[id])goalQSel[id]=["q1","q2","q3","q4"];const idx=goalQSel[id].indexOf(q);if(idx===-1){goalQSel[id].push(q);goalQSel[id].sort();}else if(goalQSel[id].length>1)goalQSel[id].splice(idx,1);render();};
+// Quarterly review: one overall-performance paragraph per quarter, stored per year (not per goal)
+window.editQReview=q=>{qrEdit=q;render();setTimeout(()=>{const t=document.getElementById('qr-text-'+q);if(t){t.focus();t.setSelectionRange(t.value.length,t.value.length);}},0);};
+window.cancelQReview=()=>{qrEdit=null;render();};
+window.saveQReview=async q=>{const t=document.getElementById('qr-text-'+q);if(!t)return;const yr=goalYear;try{const r=await api('/api/goals/reviews/'+yr+'/'+q,{method:'PUT',body:JSON.stringify({text:t.value.trim()})});if(!r||!r.ok){toast('Error: '+((r&&r.error)||'could not save review'));return;}goals=await api('/api/goals');qrEdit=null;render();toast(q.toUpperCase()+' review saved');}catch(e){toast('Failed to save review');}};
 window.setGoalDetail=ref=>{goalDetailView=ref;render();};
 window.clearGoalDetail=()=>{goalDetailView=null;render();};
 window.updateGoalStatus=async(id,val)=>{await api("/api/goals/"+id,{method:"PATCH",body:JSON.stringify({status:val})});goals=await api("/api/goals");render();};
@@ -497,9 +500,9 @@ window.goalDescTab=(e,id)=>{
 };
 window.openAddGoalModal=function(prefillCat,existingGoal){
   if(existingGoal){
-    goalBuilderState={_id:existingGoal.id,category:existingGoal.category||'',text:existingGoal.text||'',description:existingGoal.description||'',orgAlignment:existingGoal.orgAlignment||'',dueDate:existingGoal.dueDate||'',subItems:[...(existingGoal.subItems||[])],status:existingGoal.status||'on-track',q1Notes:existingGoal.q1Notes||'',q2Notes:existingGoal.q2Notes||'',q3Notes:existingGoal.q3Notes||'',q4Notes:existingGoal.q4Notes||''};
+    goalBuilderState={_id:existingGoal.id,category:existingGoal.category||'',text:existingGoal.text||'',description:existingGoal.description||'',orgAlignment:existingGoal.orgAlignment||'',dueDate:existingGoal.dueDate||'',subItems:[...(existingGoal.subItems||[])],status:existingGoal.status||'on-track'};
   } else {
-    goalBuilderState={category:prefillCat||'',text:'',description:'',orgAlignment:'',dueDate:'',subItems:[],status:'on-track',q1Notes:'',q2Notes:'',q3Notes:'',q4Notes:''};
+    goalBuilderState={category:prefillCat||'',text:'',description:'',orgAlignment:'',dueDate:'',subItems:[],status:'on-track'};
   }
   goalBuilderOpen=true;render();
 };
@@ -625,7 +628,7 @@ window.saveGoalBuilder=async function(){
   const text=document.getElementById('gb-text')?.value.trim();
   const cat=document.getElementById('gb-cat')?.value.trim();
   if(!text||!cat){toast('Goal statement and Category are required');return;}
-  const body={category:cat,text,description:document.getElementById('gb-desc')?.value.trim()||'',orgAlignment:document.getElementById('gb-org')?.value.trim()||'',dueDate:document.getElementById('gb-due')?.value||'',status:document.getElementById('gb-status')?.value||'on-track',subItems:goalBuilderState.subItems||[],q1Notes:document.getElementById('gb-q1')?.value||'',q2Notes:document.getElementById('gb-q2')?.value||'',q3Notes:document.getElementById('gb-q3')?.value||'',q4Notes:document.getElementById('gb-q4')?.value||''};
+  const body={category:cat,text,description:document.getElementById('gb-desc')?.value.trim()||'',orgAlignment:document.getElementById('gb-org')?.value.trim()||'',dueDate:document.getElementById('gb-due')?.value||'',status:document.getElementById('gb-status')?.value||'on-track',subItems:goalBuilderState.subItems||[]};
   if(goalBuilderState._id){
     await api('/api/goals/'+goalBuilderState._id,{method:'PATCH',body:JSON.stringify(body)});
   } else {
@@ -696,12 +699,6 @@ function rGoalBuilder(){
   h+='</div>';
   h+='<div style="display:flex;gap:4px;margin-top:6px"><input id="gb-si-new" placeholder="Add sub-item..." style="flex:1;font-size:11px;padding:4px 8px;border:1px solid #ddd;border-radius:4px" onkeydown="if(event.key===\'Enter\'){event.preventDefault();gbAddSubItem();}"><button class="btn sm" style="background:var(--green);padding:3px 10px;font-size:10px" onclick="gbAddSubItem()">+</button></div>';
   h+='</div>';
-  // Quarterly notes — full-width vertical stack
-  h+='<div style="background:#f5f7fa;border:1px solid #e2e8f0;border-radius:8px;padding:16px;flex:1">';
-  h+='<div style="font-size:10px;font-weight:700;color:#666;text-transform:uppercase;letter-spacing:.5px;margin-bottom:12px">Quarterly Notes</div>';
-  h+='<div style="display:flex;flex-direction:column;gap:10px">';
-  ['q1','q2','q3','q4'].forEach((q,qi)=>{h+='<div><label style="font-size:10px;color:#888;font-weight:600;display:block;margin-bottom:3px">Q'+(qi+1)+'</label><textarea id="gb-'+q+'" rows="3" placeholder="Notes…" style="width:100%;box-sizing:border-box;font-size:11px;padding:5px 7px;border-radius:4px;border:1px solid #ddd;resize:vertical;line-height:1.4">'+esc((goalBuilderState[q+'Notes'])||'')+'</textarea></div>';});
-  h+='</div></div>';
   h+='</div>'; // right col
   h+='</div>'; // grid
   h+='</div></div>';
@@ -1541,6 +1538,8 @@ function rGoals(){
   h+='<button class="btn sm" style="background:var(--green)" onclick="openAddGoalModal(\'\')">+ Add Goal</button>';
   h+='</div></div>';
 
+  h+=rQuarterlyReview(yr,yrData);
+
   // Upload section with year input
   h+='<div style="background:#f5f7fa;border-radius:8px;padding:10px 14px;margin-bottom:16px;border:1px solid #e8edf2">';
   h+='<div style="font-size:10px;font-weight:700;color:var(--blue);text-transform:uppercase;letter-spacing:.5px;margin-bottom:7px">Import from Word</div>';
@@ -1575,7 +1574,6 @@ function rGoals(){
     h+='<div style="margin-bottom:24px"><div class="wd-cat-hd"><span>'+esc(cat)+'</span><button style="font-size:10px;color:var(--green);border:1px solid var(--green);background:none;border-radius:10px;padding:2px 8px;cursor:pointer;font-weight:600" onclick="openAddGoalModal(\''+esc(cat).replace(/'/g,"\\'")+'\')">+ Add</button></div>';
     catGs.forEach(g=>{
       const [gc,gl]=GS[g.status]||GS["on-track"];
-      const isQExp=expGoals[g.id];
       const descVal=g.description||(g.subItems&&g.subItems.length?g.subItems.map(s=>'• '+s).join('\n'):'');
       h+='<div class="wd-card">';
       // Header: goal text (read-only) + Edit button
@@ -1594,37 +1592,57 @@ function rGoals(){
       const dd=g.dueDate?g.dueDate.replace(/(\d{4})-(\d{2})-(\d{2})/,'$2/$3/$1'):'—';
       h+='<div><div class="wd-label">Due Date</div><div style="font-size:12px;color:#555;padding-top:2px">'+dd+'</div></div>';
       h+='</div>';
-      // Quarterly notes collapsible (read-only)
       h+='<hr class="wd-sep">';
-      h+='<div style="display:flex;justify-content:space-between;align-items:center">';
-      h+='<button style="font-size:10px;font-weight:700;color:#888;text-transform:uppercase;letter-spacing:.4px;border:none;background:none;cursor:pointer;padding:0" onclick="togGoal(\''+g.id+'\')"><span style="margin-right:4px">'+(isQExp?"▾":"▸")+'</span>Quarterly Notes</button>';
+      h+='<div style="display:flex;justify-content:flex-end;align-items:center">';
       h+='<button style="font-size:10px;color:#ccc;border:none;background:none;cursor:pointer" onclick="rmGoal(\''+g.id+'\')">Remove</button>';
       h+='</div>';
-      if(isQExp){
-        const qSel=goalQSel[g.id]||["q1","q2","q3","q4"];
-        h+='<div style="margin-top:10px">';
-        h+='<div style="display:flex;gap:4px;margin-bottom:8px">';
-        ["q1","q2","q3","q4"].forEach((q,qi)=>{
-          const on=qSel.includes(q);
-          h+='<button onclick="toggleGoalQ(\''+g.id+'\',\''+q+'\')" style="font-size:10px;font-weight:700;padding:2px 9px;border-radius:10px;cursor:pointer;border:1px solid '+(on?'var(--blue)':'#ddd')+';background:'+(on?'var(--blue)':'transparent')+';color:'+(on?'#fff':'#999')+'">Q'+(qi+1)+'</button>';
-        });
-        h+='</div>';
-        h+='<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">';
-        ["q1","q2","q3","q4"].forEach((q,qi)=>{
-          if(!qSel.includes(q))return;
-          const qv=g[q+"Notes"]||"";
-          h+='<div><div class="wd-label">Q'+(qi+1)+'</div>';
-          h+=qv?'<div style="white-space:pre-wrap;font-size:11px;color:#555;line-height:1.4;background:#f9f9f9;border-radius:4px;padding:5px 7px">'+esc(qv)+'</div>':'<div style="font-size:11px;color:#ccc;font-style:italic;padding:3px 0">No notes</div>';
-          h+='</div>';
-        });
-        h+='</div></div>';
-      }
       h+='</div></div>'; // close card-body + card
     });
     h+='</div>'; // close category section
   });
 
   h+='</div></div>';return h;
+}
+
+// Quarterly Review subsection of the Goals tab: one short overall-performance
+// paragraph per quarter, stored at the year level (not per goal). Older per-goal
+// quarterly notes (q1Notes..q4Notes) are left untouched in the data and shown
+// read-only under the matching quarter so nothing previously written is lost.
+function rQuarterlyReview(yr,yrData){
+  const qr=(yrData&&yrData.quarterlyReviews)||{};
+  const allGoals=(yrData&&yrData.goals)||[];
+  let h='<div style="background:#fff;border-radius:8px;padding:12px 14px;margin-bottom:16px;border:1px solid #e2e8f0;border-left:4px solid var(--blue)">';
+  h+='<div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:10px;flex-wrap:wrap">';
+  h+='<div style="font-size:10px;font-weight:700;color:var(--blue);text-transform:uppercase;letter-spacing:.5px">Quarterly Review — '+yr+'</div>';
+  h+='<div style="font-size:10px;color:#aaa">One short paragraph per quarter on overall performance</div>';
+  h+='</div>';
+  h+='<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px">';
+  ["q1","q2","q3","q4"].forEach((q,qi)=>{
+    const val=qr[q]||"";
+    const legacy=allGoals.filter(g=>(g[q+"Notes"]||"").trim());
+    const editing=qrEdit===q;
+    h+='<div style="background:#f9fafb;border:1px solid #e8edf2;border-radius:6px;padding:10px 12px;display:flex;flex-direction:column;gap:6px">';
+    h+='<div style="display:flex;justify-content:space-between;align-items:center">';
+    h+='<span style="font-size:11px;font-weight:700;color:#fff;background:var(--blue);padding:1px 8px;border-radius:3px">Q'+(qi+1)+'</span>';
+    if(!editing)h+='<button style="font-size:10px;color:var(--blue);border:1px solid var(--blue);background:none;border-radius:10px;padding:1px 8px;cursor:pointer" onclick="editQReview(\''+q+'\')">&#9998; '+(val?'Edit':'Write')+'</button>';
+    h+='</div>';
+    if(editing){
+      h+='<textarea id="qr-text-'+q+'" rows="5" placeholder="Overall performance this quarter…" style="width:100%;box-sizing:border-box;font-size:12px;padding:6px 8px;border-radius:4px;border:1px solid #ccc;resize:vertical;line-height:1.5" onkeydown="if(event.key===\'Enter\'&&(event.ctrlKey||event.metaKey)){event.preventDefault();saveQReview(\''+q+'\');}else if(event.key===\'Escape\'){cancelQReview();}">'+esc(val)+'</textarea>';
+      h+='<div style="display:flex;justify-content:flex-end;gap:6px"><button class="btn sm ol" style="color:#999;border-color:#999" onclick="cancelQReview()">Cancel</button><button class="btn sm" style="background:var(--blue)" onclick="saveQReview(\''+q+'\')">Save</button></div>';
+    } else if(val){
+      h+='<div style="white-space:pre-wrap;font-size:12px;line-height:1.5;color:#444">'+esc(val)+'</div>';
+    } else {
+      h+='<div style="font-size:11px;color:#bbb;font-style:italic">No review yet</div>';
+    }
+    if(legacy.length){
+      h+='<details style="font-size:11px;color:#888"><summary style="cursor:pointer">Earlier per-goal notes ('+legacy.length+')</summary>';
+      legacy.forEach(g=>{h+='<div style="margin-top:6px;padding-left:8px;border-left:2px solid #e0e0e0"><div style="font-weight:600;color:#666">'+esc(g.text)+'</div><div style="white-space:pre-wrap;color:#777">'+esc(g[q+"Notes"])+'</div></div>';});
+      h+='</details>';
+    }
+    h+='</div>';
+  });
+  h+='</div></div>';
+  return h;
 }
 
 // ═══ SETTINGS ═══
@@ -1673,6 +1691,12 @@ function buildReportContext(ap){
   if(gData?.goals?.length){
     ctx+="\nGOALS ("+yr+"):\n";
     gData.goals.filter(g=>g.status!=="discontinued").forEach(g=>{ctx+="["+g.category+"] "+g.text+" ["+g.status+"]\n";if(g.description)ctx+="  "+g.description+"\n";});
+  }
+  const qrv=(gData&&gData.quarterlyReviews)||{};
+  const qrKeys=["q1","q2","q3","q4"].filter(q=>(qrv[q]||"").trim());
+  if(qrKeys.length){
+    ctx+="\nQUARTERLY REVIEW ("+yr+"):\n";
+    qrKeys.forEach(q=>{ctx+=q.toUpperCase()+": "+qrv[q].trim()+"\n";});
   }
   const journal=(dateFrom?state.journal.filter(j=>j.date>=dateFrom):state.journal).slice(0,12);
   if(journal.length){ctx+="\nRECENT ACTIVITY:\n";journal.forEach(j=>{const pr=state.projects.find(p=>p.id===j.project);ctx+=j.date+" ["+(pr?.shortName||"ALL")+"] "+j.type+": "+j.text+"\n";});}
