@@ -4,6 +4,8 @@ A self-contained desktop app for tracking projects, milestones, goals, risks, an
 
 Built with Electron + Node.js. Available as a Windows installer or portable `.exe`.
 
+**Current release:** [v1.2.5](https://github.com/richardmyles/project-management/releases/tag/v1.2.5)
+
 ---
 
 ## Download
@@ -12,7 +14,7 @@ Go to the [Releases](../../releases/latest) page and download one of:
 
 | File | When to use |
 |------|-------------|
-| `My Projects Setup 1.2.4.exe` | Standard installer — adds to Start Menu and desktop |
+| `My Projects Setup 1.2.5.exe` | Standard installer — adds to Start Menu and desktop |
 | `MyProjects-portable.exe` | No install needed — run from anywhere, including a USB drive |
 
 ---
@@ -21,7 +23,7 @@ Go to the [Releases](../../releases/latest) page and download one of:
 
 ### Installer (recommended)
 
-1. Download `My Projects Setup 1.2.4.exe`
+1. Download `My Projects Setup 1.2.5.exe`
 2. Run it and follow the prompts
 3. Launch **My Projects** from the Start Menu or desktop shortcut
 
@@ -117,7 +119,7 @@ See `.env.example` in the repository for a full template. `.env` is gitignored �
 
 **Profile** — your personal profile, generated and refreshed with AI assistance
 
-**Goals** — import annual goals from a Word document (`.docx`). Goals are grouped by category with quarterly notes fields (Q1–Q4), status badges, and structured sub-items. Importing is non-destructive: existing notes and statuses are preserved; removed goals are marked discontinued rather than deleted.
+**Goals** — import annual goals from a Word document (`.docx`). Goals are grouped by category with status badges and structured sub-items. A **Quarterly Review** subsection at the top of the Goals tab holds one short paragraph per quarter (Q1–Q4) on overall performance for the year; it is not tied to any individual goal, and it is included in the goals `.docx` export, quarterly progress reports, and the `.xlsx` export. Quarterly notes written against individual goals in earlier versions are kept and shown read-only under the matching quarter. Importing is non-destructive: existing statuses and quarterly reviews are preserved; removed goals are marked discontinued rather than deleted.
 
 **Timeline** — Gantt-style view of milestones across all projects
 
@@ -167,7 +169,7 @@ All data is stored locally in the app's working directory:
 ```
 data/
 ├── state.json          # Projects, tasks, journal
-├── goals/               # Annual goal files
+├── goals/               # Annual goal files ({year}_goals.json, incl. quarterly reviews)
 ├── reports/             # Generated reports (.md and .docx)
 ├── archive/             # Closed project snapshots
 ├── notes.json           # Standalone notes (metadata, incl. folderId)
